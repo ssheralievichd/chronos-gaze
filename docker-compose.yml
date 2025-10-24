@@ -1,0 +1,77 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: chronosgaze-rabbitmq
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: chronosgaze-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  reporter:
+    build:
+      context: ../
+      dockerfile: ./Dockerfile.base
+    container_name: chronosgaze-reporter
+    command: uvicorn services.reporter.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+
+  engine:
+    build:
+      context: ../
+      dockerfile: ./Dockerfile.base
+    container_name: chronosgaze-engine
+    command: python services/engine/main.py
+    env_file:
+      - ../.env
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  portal:
+    build:
+      context: ../
+      dockerfile: ./infra/Dockerfile.base
+    container_name: chronosgaze-portal
+    command: uvicorn services.portal.main:app --host 0.0.0.0 --port 8001
+    ports:
+      - "8001:8001"
+    env_file:
+      - ../.env
+    depends_on:
+      redis: { condition: service_healthy }
+
+  alerter:
+    build:
+      context: ../
+      dockerfile: ./infra/Dockerfile.base
+    container_name: chronosgaze-alerter
+    command: python services/alerter/main.py
+    env_file:
+      - ../.env
+    depends_on:
+      rabbitmq: { condition: service_healthy }
